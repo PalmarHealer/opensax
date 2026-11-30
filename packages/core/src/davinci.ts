@@ -550,9 +550,21 @@ export interface DaVinciEntry {
 }
 
 export interface DaVinciEntryChange {
-  type: "cancelled" | "substituted" | "moved" | "extra" | "message" | "modified";
+  /**
+   * `moved` is a lesson that now takes place in this slot ("Von … verschoben"),
+   * `movedAway` the slot it left ("Auf … verschoben") — it still takes place,
+   * just elsewhere, so it is not a cancellation.
+   */
+  type: "cancelled" | "substituted" | "moved" | "movedAway" | "extra" | "message" | "modified";
   /** Ready-to-show label, falling back to a sensible German default. */
   caption: string;
+  /**
+   * What used to be in this slot and was dropped to make room for a lesson
+   * moved in. DaVinci folds that into the moved lesson's absent codes instead
+   * of listing the dropped lesson itself — "teacher ABC is absent, so a later
+   * lesson is pulled forward" arrives as one entry with `absentTeacherCodes: ["ABC"]`.
+   */
+  displaced?: { teachers: string[]; rooms: string[] };
   /** Teachers that dropped out, so the UI can strike them through. */
   absentTeachers: string[];
   /** Teachers standing in. */
@@ -624,7 +636,23 @@ export function personalFilter(
   return null;
 }
 
+/**
+ * The caption is the school's own reading of the change and wins over the
+ * raw flags: a lesson moved to another day comes with `cancelled: true` on
+ * its original slot, yet it still takes place.
+ */
+export function moveDirection(caption: string | undefined): "from" | "to" | null {
+  const k = (caption ?? "").trim().toLowerCase();
+  if (!k.includes("verschoben")) return null;
+  if (/^auf\b/.test(k)) return "to";
+  if (/^von\b/.test(k)) return "from";
+  return null;
+}
+
 function classifyChange(c: DaVinciChanges): DaVinciEntryChange["type"] {
+  const dir = moveDirection(c.caption);
+  if (dir === "to") return "movedAway";
+  if (dir === "from") return "moved";
   if (c.cancelled) return "cancelled";
   switch (c.changeType) {
     case 3: return "extra";
@@ -643,21 +671,61 @@ const DEFAULT_CAPTIONS: Record<DaVinciEntryChange["type"], string> = {
   cancelled: "Entfall",
   substituted: "Vertretung",
   moved: "Verlegt",
+  movedAway: "Verlegt",
   extra: "Zusätzlich",
   message: "Mitteilung",
   modified: "Geändert",
 };
 
-function buildChange(c: DaVinciChanges): DaVinciEntryChange {
+/**
+ * Reason codes seen in the wild without a description attached. Unknown codes
+ * are passed through unchanged.
+ */
+const REASON_CODES: Record<string, string> = {
+  K: "krank",
+};
+
+export function reasonLabel(code: string | undefined, description?: string): string | undefined {
+  const d = description?.trim();
+  if (d) return d;
+  const c = code?.trim();
+  if (!c) return undefined;
+  return REASON_CODES[c.toUpperCase()] ?? c;
+}
+
+function buildChange(
+  c: DaVinciChanges,
+  baseTeachers: string[] = [],
+  baseRooms: string[] = [],
+): DaVinciEntryChange {
   const type = classifyChange(c);
+  let absentTeachers = c.absentTeacherCodes ?? [];
+  let displaced: DaVinciEntryChange["displaced"];
+  if (type === "moved") {
+    // Absent teachers who never taught this lesson belong to the one that was
+    // dropped from the target slot, not to this one. Rooms likewise, except
+    // the room this lesson ends up in, which DaVinci lists on both sides.
+    const own = new Set(baseTeachers);
+    const foreign = absentTeachers.filter((t) => !own.has(t));
+    if (foreign.length) {
+      const landed = new Set(c.newRoomCodes ?? []);
+      const ownRooms = new Set(baseRooms);
+      displaced = {
+        teachers: foreign,
+        rooms: (c.absentRoomCodes ?? []).filter((r) => !landed.has(r) && !ownRooms.has(r)),
+      };
+      absentTeachers = absentTeachers.filter((t) => own.has(t));
+    }
+  }
   return {
     type,
     caption: c.caption?.trim() || DEFAULT_CAPTIONS[type],
-    absentTeachers: c.absentTeacherCodes ?? [],
+    displaced,
+    absentTeachers,
     newTeachers: c.newTeacherCodes ?? [],
     absentRooms: c.absentRoomCodes ?? [],
     newRooms: c.newRoomCodes ?? [],
-    reason: c.reasonDescription ?? c.reasonCode,
+    reason: reasonLabel(c.reasonCode, c.reasonDescription),
     information: c.information,
     message: c.message,
   };
@@ -723,7 +791,7 @@ export function expandDaVinciDays(payload: DaVinciPayload, opts: ExpandOptions =
     classes: string[],
     teachers: string[],
     rooms: string[],
-    changes: DaVinciChanges | undefined,
+    change: DaVinciEntryChange | undefined,
     refKey: string,
   ) => {
     const subject = subjectByCode.get(title);
@@ -743,7 +811,7 @@ export function expandDaVinciDays(payload: DaVinciPayload, opts: ExpandOptions =
         return t ? teacherDisplayName(t) : c;
       }),
       rooms,
-      change: changes ? buildChange(changes) : undefined,
+      change,
       key: `${kind}:${refKey}:${date}:${startTime}`,
     });
   };
@@ -758,9 +826,10 @@ export function expandDaVinciDays(payload: DaVinciPayload, opts: ExpandOptions =
     if (!matches(opts, l.classCodes, classes, l.teacherCodes, teachers, l.roomCodes, rooms)) continue;
 
     const title = ch?.newSubjectCode || l.subjectCode || l.courseTitle || "";
+    const change = ch ? buildChange(ch, l.teacherCodes, l.roomCodes) : undefined;
     for (const d of l.dates ?? []) {
       if (!inWindow(d)) continue;
-      push("lesson", d, l.startTime, l.endTime, title, classes, teachers, rooms, ch, l.lessonRef ?? l.courseRef ?? title);
+      push("lesson", d, l.startTime, l.endTime, title, classes, teachers, rooms, change, l.lessonRef ?? l.courseRef ?? title);
     }
   }
 
@@ -772,7 +841,8 @@ export function expandDaVinciDays(payload: DaVinciPayload, opts: ExpandOptions =
       if (!matches(opts, undefined, [], s.teacherCodes, teachers, undefined, rooms)) continue;
       for (const d of s.dates ?? []) {
         if (!inWindow(d)) continue;
-        push("supervision", d, s.startTime, s.endTime, s.supervisionTitle ?? "Aufsicht", [], teachers, rooms, ch,
+        push("supervision", d, s.startTime, s.endTime, s.supervisionTitle ?? "Aufsicht", [], teachers, rooms,
+          ch ? buildChange(ch, s.teacherCodes) : undefined,
           s.supervisionRef ?? s.supervisionTitle ?? "aufsicht");
       }
     }
@@ -786,7 +856,8 @@ export function expandDaVinciDays(payload: DaVinciPayload, opts: ExpandOptions =
     if (!matches(opts, e.classCodes, classes, e.teacherCodes, teachers, e.roomCodes, rooms)) continue;
     for (const d of e.dates ?? []) {
       if (!inWindow(d)) continue;
-      push("event", d, e.startTime, e.endTime, e.eventTitle ?? "Termin", classes, teachers, rooms, ch,
+      push("event", d, e.startTime, e.endTime, e.eventTitle ?? "Termin", classes, teachers, rooms,
+        ch ? buildChange(ch, e.teacherCodes, e.roomCodes) : undefined,
         e.eventTitle ?? "termin");
     }
   }

@@ -860,7 +860,7 @@ export const TOOLS: readonly ToolDef[] = [
   }),
   tool({
     name: "timetable_get",
-    description: "Read the timetable / substitution plan for a date range. Defaults to the current week (Monday–Sunday); on Saturdays and Sundays it defaults to the coming week instead. Entries carry the effective teachers and rooms with substitutions already folded in; `change` marks anything deviating from the regular plan (cancelled, substituted, moved, extra).",
+    description: "Read the timetable / substitution plan for a date range. Defaults to the current week (Monday–Sunday); on Saturdays and Sundays it defaults to the coming week instead. Entries carry the effective teachers and rooms with substitutions already folded in; `change` marks anything deviating from the regular plan (cancelled, substituted, moved, movedAway, extra). `movedAway` is a slot a lesson was moved out of — it still takes place on the date in the caption, so it is not a cancellation; `moved` lessons may carry `displaced`, the teachers whose lesson was dropped (a real cancellation) to make room.",
     category: "timetable",
     readOnly: true,
     shape: {
