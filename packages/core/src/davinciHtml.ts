@@ -217,8 +217,9 @@ function columnIndexes(headers: string[]): Record<string, number> {
 function classifyKind(kind: string): DaVinciEntryChange["type"] {
   const k = kind.toLowerCase();
   if (k.includes("ausfall") || k.includes("entfall") || k.includes("frei")) return "cancelled";
-  // "Auf 19.08. Mi 1 verschoben" — this slot is the one being vacated.
-  if (/^auf\b/.test(k) && k.includes("verschoben")) return "cancelled";
+  // "Auf 19.08. Mi 1 verschoben" — this slot is the one being vacated. The
+  // lesson still takes place, so it is not a cancellation.
+  if (/^auf\b/.test(k) && k.includes("verschoben")) return "movedAway";
   if (/^von\b/.test(k) && k.includes("verschoben")) return "moved";
   if (k.includes("verschoben")) return "moved";
   if (k.includes("zusätzlich") || k.includes("zusatz")) return "extra";

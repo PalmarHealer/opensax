@@ -190,6 +190,8 @@
     cancelled: "border-rose-500/40 bg-rose-500/5",
     substituted: "border-amber-500/40 bg-amber-500/5",
     moved: "border-sky-500/40 bg-sky-500/5",
+    // Still takes place, just elsewhere — a placeholder, not an alarm.
+    movedAway: "border-dashed border-zinc-700 bg-transparent",
     extra: "border-emerald-500/40 bg-emerald-500/5",
     message: "border-violet-500/40 bg-violet-500/5",
     modified: "border-amber-500/40 bg-amber-500/5",
@@ -198,6 +200,7 @@
     cancelled: "bg-rose-500/15 text-rose-300",
     substituted: "bg-amber-500/15 text-amber-300",
     moved: "bg-sky-500/15 text-sky-300",
+    movedAway: "bg-zinc-800 text-zinc-400",
     extra: "bg-emerald-500/15 text-emerald-300",
     message: "bg-violet-500/15 text-violet-300",
     modified: "bg-amber-500/15 text-amber-300",
@@ -214,6 +217,8 @@
       <span
         class="min-w-0 break-words text-sm font-medium {e.change?.type === 'cancelled'
           ? 'text-zinc-500 line-through'
+          : e.change?.type === 'movedAway'
+          ? 'text-zinc-500'
           : 'text-zinc-100'}"
       >
         {e.title}
@@ -252,10 +257,22 @@
         <span class="rounded px-1.5 py-0.5 text-[11px] font-medium {BADGE_STYLE[e.change.type]}">
           {e.change.caption}
         </span>
-        {#if e.change.reason}
+        {#if e.change.reason && !e.change.displaced}
           <span class="text-[11px] text-zinc-500">{e.change.reason}</span>
         {/if}
       </div>
+      {#if e.change.displaced}
+        <!-- DaVinci folds the lesson that made room for this one into its
+             absent codes; without this line a dropped lesson looks like a
+             substitution. -->
+        <div class="mt-1">
+          <span class="rounded bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
+            Ausfall{e.change.displaced.teachers.length
+              ? ` ${e.change.displaced.teachers.join(", ")}`
+              : ""}{e.change.reason ? ` (${e.change.reason})` : ""}
+          </span>
+        </div>
+      {/if}
       {#if e.change.information || e.change.message}
         <p class="mt-1 text-[11px] leading-snug text-zinc-400">{e.change.information || e.change.message}</p>
       {/if}

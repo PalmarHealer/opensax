@@ -110,7 +110,8 @@ function cellsFor(entries: DaVinciEntry[], blocks: Block[]): (DaySlot | null)[] 
     if (hit.length === 0) return null;
     return {
       entries: hit,
-      parallel: hit.filter((e) => e.change?.type !== "cancelled").length > 1,
+      // A slot vacated by a cancellation or a move isn't a parallel lesson.
+      parallel: hit.filter((e) => e.change?.type !== "cancelled" && e.change?.type !== "movedAway").length > 1,
     };
   });
 }
