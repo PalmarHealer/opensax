@@ -96,6 +96,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          pull: true
           file: apps/web/Dockerfile
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta-web.outputs.tags }}
@@ -116,6 +117,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          pull: true
           file: packages/mcp/Dockerfile
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta-mcp.outputs.tags }}
